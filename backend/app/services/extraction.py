@@ -190,8 +190,13 @@ class TextChunker:
                 })
                 index += 1
             
-            # Move start with overlap
-            start = end - self.chunk_overlap
+            # Move start with overlap. Ensure the window advances every
+            # iteration, otherwise a sentence break near the overlap pins the
+            # start in place and the loop never terminates.
+            next_start = end - self.chunk_overlap
+            if next_start <= start:
+                next_start = end
+            start = max(next_start, start + 1)
             if start >= len(text) - self.min_chunk_size:
                 break
         
