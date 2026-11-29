@@ -2,12 +2,60 @@
 File Extraction Service
 Extracts text content from various file formats
 """
+import codecs
+import logging
 import os
 from typing import List, Dict, Any
 import fitz  # PyMuPDF
 from docx import Document
 import pytesseract
 from PIL import Image
+
+
+logger = logging.getLogger(__name__)
+
+
+def _decode_text_file(file_path: str) -> str:
+    """Decode an uploaded text file saved in UTF-8 or a legacy encoding.
+
+    Editors on Windows write UTF-16 with a byte order mark or the ANSI code page
+    cp1252, so a strict UTF-8 read of such an upload raises and its text never
+    reaches the index. A file in another legacy encoding is decoded with wrong
+    characters rather than lost, and the warning below names it.
+    """
+    with open(file_path, 'rb') as f:
+        raw = f.read()
+    
+    if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        return raw.decode('utf-32')
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return raw.decode('utf-16')
+    if raw.startswith(codecs.BOM_UTF8):
+        raw = raw[len(codecs.BOM_UTF8):]
+    try:
+        return raw.decode('utf-8')
+    except UnicodeDecodeError:
+        pass
+    
+    # One stray byte must not re-decode the valid UTF-8 lines around it, so only
+    # the lines that fail as UTF-8 are read as cp1252, which leaves five bytes
+    # undefined: replace those instead of raising.
+    lines = []
+    replaced_lines = 0
+    for line in raw.splitlines(keepends=True):
+        try:
+            lines.append(line.decode('utf-8'))
+        except UnicodeDecodeError:
+            replaced_lines += 1
+            lines.append(line.decode('cp1252', errors='replace'))
+    if replaced_lines:
+        logger.warning(
+            "Decoded %s as UTF-8 with %d line(s) in cp1252; "
+            "check the extracted text for wrong characters",
+            file_path,
+            replaced_lines,
+        )
+    return ''.join(lines)
 
 
 class TextExtractor:
@@ -56,8 +104,7 @@ class TextExtractor:
     def extract_from_markdown(file_path: str) -> str:
         """Extract text from Markdown files"""
         try:
-            with open(file_path, 'r', encoding='utf-8') as f:
-                return f.read()
+            return _decode_text_file(file_path)
         except Exception as e:
             raise Exception(f"Error reading Markdown: {str(e)}")
     
@@ -65,8 +112,7 @@ class TextExtractor:
     def extract_from_text(file_path: str) -> str:
         """Extract text from plain text files"""
         try:
-            with open(file_path, 'r', encoding='utf-8') as f:
-                return f.read()
+            return _decode_text_file(file_path)
         except Exception as e:
             raise Exception(f"Error reading text file: {str(e)}")
     
