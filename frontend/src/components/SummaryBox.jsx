@@ -97,6 +97,16 @@ export default function SummaryBox({ summary, isLoading, jobId, onStop }) {
         </p>
       </div>
       
+      {summary.skipped_files && summary.skipped_files.length > 0 && (
+        <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4">
+          <p className="text-sm text-amber-800">
+            {summary.skipped_files.length === 1
+              ? `1 file produced no text and was not analysed: ${summary.skipped_files[0]}`
+              : `${summary.skipped_files.length} files produced no text and were not analysed: ${summary.skipped_files.join(', ')}`}
+          </p>
+        </div>
+      )}
+
       {summary.tags && summary.tags.length > 0 && (
         <div className="mt-6 pt-6 border-t border-slate-100">
           <div className="flex items-center gap-2 mb-3">

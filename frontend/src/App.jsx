@@ -70,7 +70,16 @@ function AppContent() {
           const summaryResponse = await axios.get(`${API_BASE_URL}/summary/${id}`);
           setSummary(summaryResponse.data);
           setIsSummaryLoading(false);
-          addToast('Document processed successfully!', 'success');
+          const skippedFiles = summaryResponse.data.skipped_files || [];
+          if (skippedFiles.length > 0) {
+            addToast(
+              `No text found in ${skippedFiles.join(', ')}. These files were not analysed.`,
+              'info',
+              8000
+            );
+          } else {
+            addToast('Document processed successfully!', 'success');
+          }
           return;
         } else if (status === 'failed') {
           setIsSummaryLoading(false);

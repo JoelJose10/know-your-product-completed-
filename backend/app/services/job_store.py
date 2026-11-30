@@ -32,6 +32,8 @@ class JobStore:
                 "progress": 0,
                 "message": "Job created",
                 "files": files,
+                "source_files": [],
+                "file_results": [],
                 "created_at": datetime.utcnow().isoformat(),
                 "updated_at": datetime.utcnow().isoformat(),
                 "summary": None,
@@ -54,7 +56,9 @@ class JobStore:
         message: Optional[str] = None,
         summary: Optional[Dict] = None,
         chunks: Optional[List] = None,
-        error: Optional[str] = None
+        error: Optional[str] = None,
+        source_files: Optional[List[str]] = None,
+        file_results: Optional[List[Dict[str, Any]]] = None
     ) -> Optional[Dict[str, Any]]:
         """Update job fields"""
         with self._lock:
@@ -75,6 +79,10 @@ class JobStore:
                 job["chunks"] = chunks
             if error is not None:
                 job["error"] = error
+            if source_files is not None:
+                job["source_files"] = source_files
+            if file_results is not None:
+                job["file_results"] = file_results
             
             job["updated_at"] = datetime.utcnow().isoformat()
             
@@ -89,13 +97,19 @@ class JobStore:
             message=message
         )
     
-    def set_job_completed(self, job_id: str, summary: Dict, chunks: List = None):
+    def set_job_completed(
+        self,
+        job_id: str,
+        summary: Dict,
+        chunks: List = None,
+        message: str = "Processing complete"
+    ):
         """Mark job as completed with results"""
         return self.update_job(
             job_id,
             status=JobStatus.COMPLETED,
             progress=100,
-            message="Processing complete",
+            message=message,
             summary=summary,
             chunks=chunks or []
         )

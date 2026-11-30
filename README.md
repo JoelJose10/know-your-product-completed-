@@ -104,7 +104,11 @@ Download installer from https://github.com/UB-Mannheim/tesseract/wiki
 | `/summary/{job_id}` | GET | Get product summary for a job |
 | `/chat` | POST | RAG-enabled chat with context |
 | `/search` | GET | Search vector database |
-| `/job/{job_id}/status` | GET | Check job processing status |
+| `/job/{job_id}/status` | GET | Check job processing status, with per-file extraction results |
+
+`/summary/{job_id}` returns `source_files` (the documents that informed the summary) and
+`skipped_files` (documents that produced no text, so they were not analysed).
+`/job/{job_id}/status` returns the same information in `files`, with a status for each file.
 
 ## Environment Variables
 

@@ -18,6 +18,7 @@ class SummaryResponse(BaseModel):
     tags: List[str] = []
     confidence: Optional[float] = None
     source_files: List[str] = []
+    skipped_files: List[str] = []
 
 
 @router.get("/summary/{job_id}", response_model=SummaryResponse)
@@ -38,12 +39,16 @@ async def get_summary(job_id: str):
         )
     
     summary = job.get("summary", {})
-    
+    file_results = job.get("file_results") or []
+
     return SummaryResponse(
         job_id=job_id,
         title=summary.get("title", "Product Summary"),
         content=summary.get("content", "No summary available"),
         tags=summary.get("tags", []),
         confidence=summary.get("confidence"),
-        source_files=[f.split('/')[-1] for f in job.get("files", [])]
+        source_files=job.get("source_files") or [],
+        skipped_files=[
+            result["filename"] for result in file_results if result.get("status") != "ok"
+        ]
     )
