@@ -133,6 +133,25 @@ class TextExtractor:
                 })
         return results
 
+    @staticmethod
+    def produced_text(document: Dict[str, Any]) -> bool:
+        """True when extraction returned text that can be chunked and summarised."""
+        return "error" not in document and bool((document.get("content") or "").strip())
+
+    @classmethod
+    def describe_outcome(cls, document: Dict[str, Any]) -> Dict[str, Any]:
+        """Describe one extraction result so the job can report which files were analysed."""
+        filename = document.get("filename") or os.path.basename(document.get("file_path") or "")
+        if "error" in document:
+            return {"filename": filename, "status": "failed", "error": document["error"]}
+        if not cls.produced_text(document):
+            return {
+                "filename": filename,
+                "status": "no_text",
+                "error": "No extractable text in this file"
+            }
+        return {"filename": filename, "status": "ok", "error": None}
+
 
 class TextChunker:
     """Split text into meaningful chunks for embedding"""

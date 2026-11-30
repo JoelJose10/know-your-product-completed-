@@ -29,12 +29,19 @@ class UploadResponse(BaseModel):
     files_received: int
 
 
+class FileResult(BaseModel):
+    filename: str
+    status: str
+    error: str | None = None
+
+
 class JobStatusResponse(BaseModel):
     job_id: str
     status: str
     progress: int
     message: str
     error: str | None = None
+    files: List[FileResult] = []
 
 
 def validate_file(file: UploadFile) -> bool:
@@ -117,5 +124,6 @@ async def get_job_status(job_id: str):
         status=job["status"],
         progress=job["progress"],
         message=job["message"],
-        error=job.get("error")
+        error=job.get("error"),
+        files=[FileResult(**result) for result in job.get("file_results", [])]
     )

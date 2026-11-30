@@ -7,6 +7,7 @@ Orchestrates the document processing workflow:
 4. Store in Qdrant
 5. Generate product summary
 """
+import os
 from typing import List, Dict, Any, TypedDict, Annotated
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import SystemMessage, HumanMessage
@@ -22,6 +23,7 @@ class PipelineState(TypedDict):
     job_id: str
     file_paths: List[str]
     extracted_documents: List[Dict[str, Any]]
+    file_results: List[Dict[str, Any]]
     chunks: List[Dict[str, Any]]
     vectors_count: int
     summary: Dict[str, Any]
@@ -41,15 +43,24 @@ def extract_text_node(state: PipelineState) -> PipelineState:
     try:
         extractor = TextExtractor()
         documents = extractor.extract_multiple(state["file_paths"])
-        
-        # Check for extraction errors
-        successful_docs = [d for d in documents if "error" not in d]
-        if not successful_docs:
+
+        file_results = [extractor.describe_outcome(doc) for doc in documents]
+        analysed_docs = [doc for doc in documents if extractor.produced_text(doc)]
+        source_files = [os.path.basename(doc["file_path"]) for doc in analysed_docs]
+
+        job_store.update_job(
+            state["job_id"],
+            file_results=file_results,
+            source_files=source_files
+        )
+
+        if not analysed_docs:
             raise Exception("Failed to extract text from any document")
-        
+
         return {
             **state,
             "extracted_documents": documents,
+            "file_results": file_results,
             "current_step": "chunk"
         }
     except Exception as e:
@@ -125,7 +136,7 @@ async def generate_summary_node(state: PipelineState) -> PipelineState:
         all_content = "\n\n---\n\n".join([
             f"[{doc.get('filename', 'Unknown')}]\n{doc.get('content', '')}"
             for doc in state["extracted_documents"]
-            if "error" not in doc
+            if (doc.get("content") or "").strip()
         ])
         
         # Truncate to fit context window
@@ -224,12 +235,32 @@ def parse_summary_response(response_text: str) -> Dict[str, Any]:
     }
 
 
+def completion_message(file_results: List[Dict[str, Any]]) -> str:
+    """Report files that produced no text instead of reporting a clean success."""
+    skipped = [result for result in file_results if result.get("status") != "ok"]
+    if not skipped:
+        return "Processing complete"
+
+    analysed = len(file_results) - len(skipped)
+    reasons = "; ".join(
+        "{name} ({reason})".format(
+            name=result["filename"],
+            reason="extraction failed" if result.get("status") == "failed" else "no extractable text"
+        )
+        for result in skipped
+    )
+    return (
+        "Processing complete: analysed {analysed} of {total} files; skipped {reasons}"
+    ).format(analysed=analysed, total=len(file_results), reasons=reasons)
+
+
 def complete_node(state: PipelineState) -> PipelineState:
     """Mark job as complete"""
     job_store.set_job_completed(
         state["job_id"],
         summary=state["summary"],
-        chunks=state["chunks"]
+        chunks=state["chunks"],
+        message=completion_message(state.get("file_results") or [])
     )
     return state
 
@@ -319,6 +350,7 @@ async def process_documents(job_id: str, file_paths: List[str]):
         "job_id": job_id,
         "file_paths": file_paths,
         "extracted_documents": [],
+        "file_results": [],
         "chunks": [],
         "vectors_count": 0,
         "summary": {},
