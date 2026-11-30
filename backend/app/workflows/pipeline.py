@@ -9,12 +9,11 @@ Orchestrates the document processing workflow:
 """
 from typing import List, Dict, Any, TypedDict, Annotated
 from langgraph.graph import StateGraph, END
-from langchain_core.messages import SystemMessage, HumanMessage
 
 from app.services.extraction import TextExtractor, TextChunker
 from app.services.qdrant_client import upsert_vectors
 from app.services.job_store import job_store, JobStatus
-from app.services.llm_config import get_chat_model
+from app.services.summarizer import summarize_documents
 
 
 class PipelineState(TypedDict):
@@ -119,52 +118,10 @@ async def generate_summary_node(state: PipelineState) -> PipelineState:
         progress=80,
         message="Generating product summary..."
     )
-    
+
     try:
-        # Combine all extracted content (truncate if too long)
-        all_content = "\n\n---\n\n".join([
-            f"[{doc.get('filename', 'Unknown')}]\n{doc.get('content', '')}"
-            for doc in state["extracted_documents"]
-            if "error" not in doc
-        ])
-        
-        # Truncate to fit context window
-        max_content_length = 50000
-        if len(all_content) > max_content_length:
-            all_content = all_content[:max_content_length] + "\n\n[Content truncated...]"
-        
-        # System prompt for summary generation
-        system_prompt = """You are an expert product manager analyzing product documentation.
-Given the following extracted content from PRDs, Figma exports, or screenshots, produce a comprehensive product summary.
+        summary = await summarize_documents(state["extracted_documents"])
 
-Your summary should include:
-1. Product purpose and value proposition (1-2 sentences)
-2. Target users/audience
-3. 3-5 main features or capabilities
-4. Key metrics or success criteria (if mentioned)
-
-Also extract:
-- A concise title for the product
-- 3-5 relevant tags/keywords
-- A confidence score (0.0-1.0) based on how complete the documentation is
-
-Format your response as follows:
-TITLE: [Product title]
-SUMMARY: [4-6 sentence summary]
-TAGS: [comma-separated tags]
-CONFIDENCE: [0.0-1.0]"""
-
-        messages = [
-            SystemMessage(content=system_prompt),
-            HumanMessage(content=f"Here is the product documentation:\n\n{all_content}")
-        ]
-        
-        response = await get_chat_model().ainvoke(messages)
-        response_text = response.content
-        
-        # Parse response
-        summary = parse_summary_response(response_text)
-        
         return {
             **state,
             "summary": summary,
@@ -176,52 +133,6 @@ CONFIDENCE: [0.0-1.0]"""
             "error_message": f"Summary generation failed: {str(e)}",
             "current_step": "handle_error"
         }
-
-
-def parse_summary_response(response_text: str) -> Dict[str, Any]:
-    """Parse the LLM response into structured summary"""
-    lines = response_text.strip().split('\n')
-    
-    title = "Product Summary"
-    content = ""
-    tags = []
-    confidence = 0.8
-    
-    current_section = None
-    summary_lines = []
-    
-    for line in lines:
-        line = line.strip()
-        if line.startswith("TITLE:"):
-            title = line.replace("TITLE:", "").strip()
-        elif line.startswith("SUMMARY:"):
-            current_section = "summary"
-            summary_lines.append(line.replace("SUMMARY:", "").strip())
-        elif line.startswith("TAGS:"):
-            current_section = "tags"
-            tags_str = line.replace("TAGS:", "").strip()
-            tags = [t.strip() for t in tags_str.split(",") if t.strip()]
-        elif line.startswith("CONFIDENCE:"):
-            current_section = "confidence"
-            try:
-                confidence = float(line.replace("CONFIDENCE:", "").strip())
-            except ValueError:
-                confidence = 0.8
-        elif current_section == "summary" and line:
-            summary_lines.append(line)
-    
-    content = " ".join(summary_lines)
-    
-    # Fallback if parsing failed
-    if not content:
-        content = response_text
-    
-    return {
-        "title": title,
-        "content": content,
-        "tags": tags[:5],  # Limit to 5 tags
-        "confidence": min(max(confidence, 0.0), 1.0)  # Clamp between 0 and 1
-    }
 
 
 def complete_node(state: PipelineState) -> PipelineState:

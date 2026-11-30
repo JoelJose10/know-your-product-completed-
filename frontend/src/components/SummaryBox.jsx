@@ -97,6 +97,17 @@ export default function SummaryBox({ summary, isLoading, jobId, onStop }) {
         </p>
       </div>
       
+      {summary.truncated && (
+        <div className="mt-6 rounded-xl bg-amber-50 border border-amber-200 p-4">
+          <p className="text-sm text-amber-800">
+            This summary covers only part of the upload.
+            {summary.omitted_files && summary.omitted_files.length > 0
+              ? ` These documents did not fit: ${summary.omitted_files.join(', ')}.`
+              : ' Some text did not fit.'}
+          </p>
+        </div>
+      )}
+
       {summary.tags && summary.tags.length > 0 && (
         <div className="mt-6 pt-6 border-t border-slate-100">
           <div className="flex items-center gap-2 mb-3">

@@ -18,13 +18,16 @@ class SummaryResponse(BaseModel):
     tags: List[str] = []
     confidence: Optional[float] = None
     source_files: List[str] = []
+    truncated: bool = False
+    omitted_files: List[str] = []
 
 
 @router.get("/summary/{job_id}", response_model=SummaryResponse)
 async def get_summary(job_id: str):
     """
     Get the product summary for a completed job.
-    Returns summary content, title, tags, and confidence score.
+    Returns summary content, title, tags, and confidence score, plus
+    `truncated` and `omitted_files` when the upload did not fully fit the model.
     """
     job = job_store.get_job(job_id)
     
@@ -45,5 +48,7 @@ async def get_summary(job_id: str):
         content=summary.get("content", "No summary available"),
         tags=summary.get("tags", []),
         confidence=summary.get("confidence"),
-        source_files=[f.split('/')[-1] for f in job.get("files", [])]
+        source_files=[f.split('/')[-1] for f in job.get("files", [])],
+        truncated=summary.get("truncated", False),
+        omitted_files=summary.get("omitted_files", [])
     )
