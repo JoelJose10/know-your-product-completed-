@@ -103,7 +103,7 @@ Download installer from https://github.com/UB-Mannheim/tesseract/wiki
 | `/upload` | POST | Upload files (PDF, DOCX, MD, PNG, JPG) |
 | `/summary/{job_id}` | GET | Get product summary for a job |
 | `/chat` | POST | RAG-enabled chat with context |
-| `/search` | GET | Search vector database |
+| `/search` | GET | Search vector database inside one job (`job_id` required) |
 | `/job/{job_id}/status` | GET | Check job processing status |
 
 ## Environment Variables
