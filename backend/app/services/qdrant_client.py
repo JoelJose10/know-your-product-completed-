@@ -96,43 +96,52 @@ async def upsert_vectors(
     if not chunks:
         return 0
     
-    # Extract texts for embedding
-    texts = [chunk.get("content", "") for chunk in chunks]
-    
-    # Generate embeddings in batch
-    embeddings = await generate_embeddings_batch(texts)
-    
-    # Create points
-    points = []
-    for i, (chunk, embedding) in enumerate(zip(chunks, embeddings)):
-        point_id = str(uuid.uuid4())
-        
-        payload = {
-            "job_id": job_id,
-            "content": chunk.get("content", ""),
-            "chunk_index": chunk.get("index", i),
-            "filename": chunk.get("filename", ""),
-            "file_type": chunk.get("file_type", ""),
-            "start_char": chunk.get("start_char", 0),
-            "end_char": chunk.get("end_char", 0),
-        }
-        
-        points.append(PointStruct(
-            id=point_id,
-            vector=embedding,
-            payload=payload
-        ))
-    
-    # Upsert in batches
     batch_size = 100
-    for i in range(0, len(points), batch_size):
-        batch = points[i:i + batch_size]
-        client.upsert(
-            collection_name=COLLECTION_NAME,
-            points=batch
-        )
+    upserted = 0
     
-    return len(points)
+    try:
+        for batch_start in range(0, len(chunks), batch_size):
+            batch = chunks[batch_start:batch_start + batch_size]
+            texts = [chunk.get("content", "") for chunk in batch]
+            
+            embeddings = await generate_embeddings_batch(texts)
+            
+            points = []
+            for i, (chunk, embedding) in enumerate(zip(batch, embeddings)):
+                point_id = str(uuid.uuid4())
+                
+                payload = {
+                    "job_id": job_id,
+                    "content": chunk.get("content", ""),
+                    "chunk_index": chunk.get("index", batch_start + i),
+                    "filename": chunk.get("filename", ""),
+                    "file_type": chunk.get("file_type", ""),
+                    "start_char": chunk.get("start_char", 0),
+                    "end_char": chunk.get("end_char", 0),
+                }
+                
+                points.append(PointStruct(
+                    id=point_id,
+                    vector=embedding,
+                    payload=payload
+                ))
+            
+            client.upsert(
+                collection_name=COLLECTION_NAME,
+                points=points
+            )
+            upserted += len(points)
+    except Exception:
+        # A failed job must leave no vectors for its job_id, so remove the
+        # batches that were written before the failure.
+        if upserted:
+            try:
+                await delete_job_vectors(job_id)
+            except Exception as cleanup_error:
+                print(f"⚠️ Could not remove vectors of failed job {job_id}: {cleanup_error}")
+        raise
+    
+    return upserted
 
 
 async def search_vectors(
