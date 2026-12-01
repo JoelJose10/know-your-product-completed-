@@ -7,6 +7,7 @@ Orchestrates the document processing workflow:
 4. Store in Qdrant
 5. Generate product summary
 """
+import shutil
 from typing import List, Dict, Any, TypedDict, Annotated
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import SystemMessage, HumanMessage
@@ -228,8 +229,7 @@ def complete_node(state: PipelineState) -> PipelineState:
     """Mark job as complete"""
     job_store.set_job_completed(
         state["job_id"],
-        summary=state["summary"],
-        chunks=state["chunks"]
+        summary=state["summary"]
     )
     return state
 
@@ -310,10 +310,10 @@ def create_pipeline() -> StateGraph:
 pipeline = create_pipeline()
 
 
-async def process_documents(job_id: str, file_paths: List[str]):
+async def process_documents(job_id: str, file_paths: List[str], upload_dir: str):
     """
     Main entry point for document processing.
-    Called as a background task from the upload endpoint.
+    Called as a background task from the upload endpoint, which passes the directory it made for this job.
     """
     initial_state: PipelineState = {
         "job_id": job_id,
@@ -332,3 +332,8 @@ async def process_documents(job_id: str, file_paths: List[str]):
     except Exception as e:
         # Catch any unhandled errors
         job_store.set_job_failed(job_id, f"Pipeline error: {str(e)}")
+    finally:
+        # The pipeline read the uploaded files during extraction and keeps the text in Qdrant, so nothing
+        # opens them after it ends. The directory comes from the upload route's own path for the job id,
+        # never from a client filename, because a filename can contain path separators.
+        shutil.rmtree(upload_dir, ignore_errors=True)

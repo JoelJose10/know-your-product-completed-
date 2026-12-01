@@ -4,6 +4,7 @@ Handles file uploads and initiates background processing
 """
 import uuid
 import os
+import shutil
 from typing import List
 from fastapi import APIRouter, UploadFile, File, BackgroundTasks, HTTPException
 from pydantic import BaseModel
@@ -75,26 +76,31 @@ async def upload_files(
     
     # Save files
     saved_files = []
-    for file in files:
-        file_path = os.path.join(job_dir, file.filename)
-        content = await file.read()
-        
-        # Check file size
-        if len(content) > MAX_FILE_SIZE:
-            raise HTTPException(
-                status_code=400,
-                detail=f"File {file.filename} exceeds maximum size of 50MB"
-            )
-        
-        with open(file_path, 'wb') as f:
-            f.write(content)
-        saved_files.append(file_path)
+    try:
+        for file in files:
+            file_path = os.path.join(job_dir, file.filename)
+            content = await file.read()
+            
+            # Check file size
+            if len(content) > MAX_FILE_SIZE:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"File {file.filename} exceeds maximum size of 50MB"
+                )
+            
+            with open(file_path, 'wb') as f:
+                f.write(content)
+            saved_files.append(file_path)
+    except BaseException:
+        # A rejected request has no job record and nobody reads its files, so remove the directory.
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise
     
     # Initialize job in store
     job_store.create_job(job_id, saved_files)
     
     # Start background processing
-    background_tasks.add_task(process_documents, job_id, saved_files)
+    background_tasks.add_task(process_documents, job_id, saved_files, job_dir)
     
     return UploadResponse(
         job_id=job_id,
