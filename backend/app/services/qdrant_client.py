@@ -210,6 +210,16 @@ async def delete_job_vectors(job_id: str) -> int:
     return result
 
 
+def is_reachable() -> bool:
+    """Return True when Qdrant answers a cheap request. Used by the /health probe."""
+    try:
+        get_client().get_collections()
+        return True
+    except Exception as e:
+        print(f"⚠️ Qdrant health probe failed: {e}")
+        return False
+
+
 async def get_collection_info() -> Dict[str, Any]:
     """Get information about the collection"""
     client = get_client()
