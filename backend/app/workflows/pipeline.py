@@ -12,7 +12,7 @@ from langgraph.graph import StateGraph, END
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from app.services.extraction import TextExtractor, TextChunker
-from app.services.qdrant_client import upsert_vectors
+from app.services.qdrant_client import delete_job_vectors, upsert_vectors
 from app.services.job_store import job_store, JobStatus
 from app.services.llm_config import get_chat_model
 
@@ -234,9 +234,16 @@ def complete_node(state: PipelineState) -> PipelineState:
     return state
 
 
-def handle_error_node(state: PipelineState) -> PipelineState:
-    """Handle pipeline errors"""
+async def handle_error_node(state: PipelineState) -> PipelineState:
+    """Handle pipeline errors and drop the vectors the failed job stored"""
     job_store.set_job_failed(state["job_id"], state.get("error_message", "Unknown error"))
+
+    # /chat refuses a job that is not completed, so these chunks are unreachable text.
+    try:
+        await delete_job_vectors(state["job_id"])
+    except Exception as e:
+        print(f"⚠️ Could not delete vectors of failed job {state['job_id']}: {e}")
+
     return state
 
 

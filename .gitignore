@@ -15,6 +15,10 @@ backend/**/*.pyc
 
 # Qdrant storage
 qdrant_storage/
+# Local Qdrant writes here when the backend runs on this path
+/storage/
+/.qdrant/
+/.qdrant-initialized
 
 # Python
 *.pyc

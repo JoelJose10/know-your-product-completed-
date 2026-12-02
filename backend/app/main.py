@@ -27,6 +27,20 @@ async def lifespan(app: FastAPI):
     
     yield
     
+    # Shutdown: release the vectors of the jobs this process holds. Their job records live
+    # here, so no other process can serve them, and DEPLOY.md: "Jobs/uploads reset on restart".
+    from app.services.job_store import job_store
+    from app.services.qdrant_client import delete_job_vectors
+    released = 0
+    for job in job_store.list_jobs():
+        try:
+            await delete_job_vectors(job["job_id"])
+            released += 1
+        except Exception as e:
+            print(f"⚠️ Could not release vectors of job {job['job_id']}: {e}")
+    if released:
+        print(f"🧹 Released vectors of {released} job(s) held by this process")
+    
     # Shutdown: Cleanup
     print("👋 Shutting down...")
 
