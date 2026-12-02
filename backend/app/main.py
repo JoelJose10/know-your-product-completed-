@@ -2,9 +2,11 @@
 Know Your Product - FastAPI Backend
 Main application entry point
 """
+import asyncio
 import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
@@ -71,12 +73,16 @@ async def root():
 
 @app.get("/health")
 async def health_check():
-    """Detailed health check"""
+    """Detailed health check. Answers 503 when the vector store is unreachable."""
     from app.services.tracing import get_tracing_status
-    
-    return {
-        "status": "healthy",
-        "qdrant": "connected",
+    from app.services.qdrant_client import is_reachable
+
+    # The probe is a blocking network call, so keep it off the event loop.
+    qdrant_ok = await asyncio.to_thread(is_reachable)
+
+    payload = {
+        "status": "healthy" if qdrant_ok else "degraded",
+        "qdrant": "connected" if qdrant_ok else "unreachable",
         "llm": (
             "openrouter"
             if os.getenv("OPENROUTER_API_KEY")
@@ -86,5 +92,6 @@ async def health_check():
                 else "not configured"
             )
         ),
-        "langsmith": get_tracing_status()
+        "langsmith": get_tracing_status(),
     }
+    return JSONResponse(content=payload, status_code=200 if qdrant_ok else 503)
